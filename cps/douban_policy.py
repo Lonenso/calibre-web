@@ -31,7 +31,7 @@ def search_identity(title, authors):
     usable = known_authors(authors)
     hints = []
     # Source filenames often end in (Author One, Author Two) before (Z-Library).
-    if not usable and re.search(SOURCE_MARKER, title, re.I):
+    if not usable:
         bracket = re.search(r"\(([^()]+)\)\s*$", cleaned)
         if bracket and not re.search(r"版|edition|vol\.|series|经典|全集", bracket[1], re.I):
             hints = known_authors([s.strip() for s in re.split(r"[,，;；]|\betc\.?\b", bracket[1]) if norm(s.strip())])

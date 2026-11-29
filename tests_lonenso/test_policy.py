@@ -61,6 +61,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(policy.clean_source_label("Book (z-library.sk, 1lib.sk, z-lib.sk)"), "Book")
 
     def test_unknown_author_needs_independent_agreement(self):
+        cleaned = 'The implementation of functional programming languages (Simon L Peyton Jones)'
+        _, hints, hinted = policy.search_identity(cleaned, ['未知'])
+        self.assertTrue(hinted)
+        self.assertEqual(hints, ['Simon L Peyton Jones'])
         identity = {"title": "Practical Binary Analysis", "authors": ["未知"]}
         a = self.record(identity["title"], ["Dennis Andriesse"])
         b = self.record(identity["title"], ["Dennis Andriesse"], "openlibrary")
