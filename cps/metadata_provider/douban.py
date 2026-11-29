@@ -53,7 +53,7 @@ class Douban(Metadata):
     SEARCH_URL = "https://www.douban.com/search"
 
     ID_PATTERN = re.compile(r"sid: (?P<id>\d+),")
-    AUTHORS_PATTERN = re.compile(r"作者|译者")
+    AUTHORS_PATTERN = re.compile(r"作者")
     PUBLISHER_PATTERN = re.compile(r"出版社")
     SUBTITLE_PATTERN = re.compile(r"副标题")
     PUBLISHED_DATE_PATTERN = re.compile(r"出版年|出版时间|出版日期")

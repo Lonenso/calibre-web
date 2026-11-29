@@ -24,6 +24,7 @@ from datetime import datetime
 import requests
 
 from cps import logger, config
+from cps.metadata_network import json_request
 from cps.isoLanguages import get_lang3, get_language_name
 from cps.services.Metadata import MetaRecord, MetaSourceInfo, Metadata
 
@@ -43,33 +44,27 @@ class Google(Metadata):
     def search(
         self, query: str, generic_cover: str = "", locale: str = "en"
     ) -> Optional[List[MetaRecord]]:
-        val = list()    
-        if self.active:
-
-            title_tokens = list(self.get_title_tokens(query, strip_joiners=False))
-            if title_tokens:
-                tokens = [quote(t.encode("utf-8")) for t in title_tokens]
-                query = "+".join(tokens)
-            try:
-                results = requests.get(Google.SEARCH_URL + query + Google.API_KEY)
-                results.raise_for_status()
-            except Exception as e:
-                log.warning(e)
-                return []
-            for result in results.json().get("items", []):
-                val.append(
-                    self._parse_search_result(
-                        result=result, generic_cover=generic_cover, locale=locale
-                    )
-                )
-        return val
+        self.last_error = ""
+        if not self.active:
+            return []
+        params = {"q": query, "maxResults": 10, "printType": "books"}
+        if config.config_googlebooks_api_key:
+            params["key"] = config.config_googlebooks_api_key
+        try:
+            results = json_request("https://www.googleapis.com/books/v1/volumes", params)
+            return [self._parse_search_result(item, generic_cover, locale)
+                    for item in results.get("items", []) if item.get("volumeInfo", {}).get("title")]
+        except Exception as error:
+            self.last_error = str(error)
+            log.warning("Google Books: %s", error)
+            return []
 
     def _parse_search_result(
         self, result: Dict, generic_cover: str, locale: str
     ) -> MetaRecord:
         match = MetaRecord(
             id=result["id"],
-            title=result["volumeInfo"]["title"],
+            title=result["volumeInfo"]["title"] + (": " + result["volumeInfo"]["subtitle"] if result["volumeInfo"].get("subtitle") else ""),
             authors=result["volumeInfo"].get("authors", []),
             url=Google.BOOK_URL + result["id"],
             source=MetaSourceInfo(

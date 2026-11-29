@@ -76,13 +76,53 @@ try:
     write_state({"books": {}})
     os.environ["DOUBAN_STARTUP_SCAN"] = "1"
     os.environ["DOUBAN_SCAN_LIMIT"] = "1"
-    with patch("cps.metadata_provider.douban.Douban.search", return_value=[record]) as search, patch("cps.douban_automation.time.sleep"):
+    sources = {"douban": {"results": 1, "error": ""}, "google": {"results": 0, "error": ""}, "openlibrary": {"results": 0, "error": ""}}
+    with patch("cps.metadata_enrichment.collect_candidates", return_value=([record], [record], "ISBN 精确匹配", sources)) as search, patch("cps.douban_automation.time.sleep"):
         TaskDoubanStartup().scan()
         assert read_state()["checked"] == 1, read_state()
         assert read_state()["updated"] == 1, read_state()
         assert search.call_count == 1
         TaskDoubanStartup().scan()
         assert search.call_count == 1, "Same-day container restart must not scrape again"
+    with app.app_context():
+        from cps.metadata_cleanup import prepare_cleanup, execute_cleanup, recover_cleanup
+        calibre = db.CalibreDB()
+        calibre.create_functions(config)
+        # Actual source-labelled library entry, with disposable bytes instead of ebooks.
+        labelled = calibre.get_book(318)
+        assert labelled and "Z-Library" in labelled.title
+        expected = snapshot(labelled)
+        original_path = labelled.path
+        original_names = {str(f.id): f.name for f in labelled.data}
+        folder = Path('/books') / labelled.path
+        folder.mkdir(parents=True, exist_ok=True)
+        for item in labelled.data:
+            (folder / (item.name + '.' + item.format.lower())).write_bytes(b'unchanged ebook bytes')
+        calibre.session.commit()
+        # Failed DB commit must reverse file and directory renames.
+        with patch.object(calibre.session, 'commit', side_effect=RuntimeError('simulated commit failure')):
+            try:
+                apply_missing(calibre, labelled.id, expected, None, None)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('Expected commit failure')
+        assert folder.is_dir()
+        calibre.session.expire_all()
+        labelled = calibre.get_book(318)
+        assert labelled.path == original_path and labelled.title == expected['title']
+        changes, _ = apply_missing(calibre, labelled.id, expected, None, None)
+        assert changes == ['清理 z-lib 标记']
+        labelled = calibre.get_book(318)
+        assert 'Z-Lib' not in labelled.title and 'Z-Lib' not in labelled.path
+        for item in labelled.data:
+            assert 'Z-Li' not in item.name
+            assert (Path('/books') / labelled.path / (item.name + '.' + item.format.lower())).read_bytes() == b'unchanged ebook bytes'
+        # Work-level matches must not assign an edition publisher, date or ISBN.
+        from cps.metadata_enrichment import merged_record
+        work_record = merged_record([record], '书名和作者高置信匹配')
+        assert not work_record.publisher and not work_record.publishedDate and not work_record.identifiers
+        calibre.session.close()
     # Check actual blueprint endpoint names used by the populated report template.
     from cps.admin import admi
     from cps.editbooks import editbook
