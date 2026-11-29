@@ -1,0 +1,10 @@
+# This digest pins the runtime and Python dependencies used to validate the fork.
+FROM lscr.io/linuxserver/calibre-web@sha256:18b65a754ec18f119af36ad672b5f1e64543c89648febd6df6edf64f5ec4c5b8
+ARG REVISION=development
+LABEL org.opencontainers.image.source="https://github.com/Lonenso/calibre-web" \
+      org.opencontainers.image.revision="${REVISION}"
+COPY . /app/calibre-web/
+RUN python3 -m compileall -q /app/calibre-web/cps && \
+    python3 -m unittest discover -s /app/calibre-web/tests_lonenso -v
+# Opt in through Compose; never silently modify a new user's library.
+ENV DOUBAN_STARTUP_SCAN=0 DOUBAN_SCAN_LIMIT=40

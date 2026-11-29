@@ -48,7 +48,7 @@ $(function () {
         $("#languages").val(uniqueLanguages.join(", "));
         $("#rating").data("rating").setValue(Math.round(book.rating));
         if(book.cover && $("#cover_url").length){
-            $(".cover img").attr("src", book.cover);
+            $(".cover img").attr("src", book.cover_display || book.cover);
             $("#cover_url").val(book.cover);
         }
         $("#pubdate").val(book.publishedDate);
@@ -95,7 +95,7 @@ $(function () {
                     if (data.length) {
                         $("#meta-info").html("<ul id=\"book-list\" class=\"media-list\"></ul>");
                         data.forEach(function(book) {
-                            var $book = $(templates.bookResult(book));
+                            var $book = $(templates.bookResult(Object.assign({}, book, {cover: book.cover_display || book.cover})));
                             $book.find("img").on("click", function () {
                                 populateForm(book);
                             });
@@ -152,7 +152,7 @@ $(function () {
             success: function success(data) {
                 element.data("initial", "true");
                 data.forEach(function(book) {
-                    var $book = $(templates.bookResult(book));
+                    var $book = $(templates.bookResult(Object.assign({}, book, {cover: book.cover_display || book.cover})));
                     $book.find("img").on("click", function () {
                         populateForm(book);
                     });

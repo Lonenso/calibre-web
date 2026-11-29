@@ -22,7 +22,8 @@ import inspect
 import json
 import os
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
+from .douban_compat import cover_headers
 
 from flask import Blueprint, request, url_for, make_response, jsonify
 from .cw_login import current_user
@@ -57,6 +58,8 @@ def _safe_metadata_url(value):
 def _sanitize_metadata_record(record):
     record["url"] = _safe_metadata_url(record.get("url"))
     record["cover"] = _safe_metadata_url(record.get("cover"))
+    if cover_headers(record["cover"]):
+        record["cover_display"] = url_for("metadata.douban_cover") + "?url=" + quote(record["cover"], safe="")
     source = record.get("source")
     if isinstance(source, dict):
         source["link"] = _safe_metadata_url(source.get("link"))
@@ -169,3 +172,36 @@ def metadata_search():
             for future in concurrent.futures.as_completed(meta):
                 data.extend(_serialize_metadata_records(future.result()))
     return make_response(jsonify(data))
+
+
+@meta.route("/metadata/douban-cover")
+@user_login_required
+def douban_cover():
+    from flask import Response, abort
+    from . import cw_advocate
+    url = request.args.get("url", "")
+    try:
+        headers = cover_headers(url)
+    except ValueError:
+        abort(400)
+    if not headers:
+        abort(400)
+    try:
+        with cw_advocate.get(url, headers=headers, timeout=(3, 10),
+                             allow_redirects=False, stream=True) as result:
+            result.raise_for_status()
+            kind = result.headers.get("Content-Type", "").split(";")[0].lower()
+            if kind not in ("image/jpeg", "image/png", "image/webp"):
+                abort(502)
+            parts, size = [], 0
+            for chunk in result.iter_content(65536):
+                size += len(chunk)
+                if size > 5 * 1024 * 1024:
+                    abort(502)
+                parts.append(chunk)
+        return Response(b"".join(parts), mimetype=kind,
+                        headers={"Cache-Control": "private, max-age=3600",
+                                 "X-Content-Type-Options": "nosniff"})
+    except Exception as error:
+        log.warning("Douban cover preview failed: %s", error)
+        abort(502)

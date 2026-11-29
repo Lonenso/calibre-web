@@ -4,6 +4,7 @@
 {%- endmacro %}
 {% block body %}
 <div class="container-fluid">
+  <p><a class="btn btn-default" href="{{url_for('admin.douban_automation_status')}}">豆瓣自动补全 / 待确认</a></p>
   <div class="row">
     <div class="col">
       <h2>{{_('Users')}}</h2>

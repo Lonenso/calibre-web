@@ -38,6 +38,12 @@ def html2text(html: str) -> str:
     return h2t.handle(html)
 
 
+class _BoundedSession(requests.Session):
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", (3, 8))
+        return super().request(method, url, **kwargs)
+
+
 class Douban(Metadata):
     __name__ = "豆瓣"
     __id__ = "douban"
@@ -50,7 +56,7 @@ class Douban(Metadata):
     AUTHORS_PATTERN = re.compile(r"作者|译者")
     PUBLISHER_PATTERN = re.compile(r"出版社")
     SUBTITLE_PATTERN = re.compile(r"副标题")
-    PUBLISHED_DATE_PATTERN = re.compile(r"出版年")
+    PUBLISHED_DATE_PATTERN = re.compile(r"出版年|出版时间|出版日期")
     SERIES_PATTERN = re.compile(r"丛书")
     IDENTIFIERS_PATTERN = re.compile(r"ISBN|统一书号")
     CRITERIA_PATTERN = re.compile("criteria = '(.+)'")
@@ -62,7 +68,7 @@ class Douban(Metadata):
     DESCRIPTION_XPATH = "//div[@id='link-report']//div[@class='intro']"
     RATING_XPATH = "//div[@class='rating_self clearfix']/strong"
 
-    session = requests.Session()
+    session = _BoundedSession()
     session.headers = {
         'user-agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36 Edg/98.0.1108.56',
@@ -119,7 +125,7 @@ class Douban(Metadata):
         return [
             self.ID_PATTERN.search(item.get("onclick")).group("id")
             for item in result_list[:10]
-            if self.ID_PATTERN.search(item.get("onclick"))
+            if self.ID_PATTERN.search(item.get("onclick") or "")
         ]
 
     def _get_book_id_list_from_json(self, query: str) -> List[str]:
@@ -213,7 +219,7 @@ class Douban(Metadata):
             elif self.SERIES_PATTERN.search(text):
                 match.series = element.getnext().text
             elif i_type := self.IDENTIFIERS_PATTERN.search(text):
-                match.identifiers[i_type.group()] = element.tail.strip()
+                match.identifiers["isbn" if i_type.group() == "ISBN" else i_type.group()] = element.tail.strip()
 
         return match
 

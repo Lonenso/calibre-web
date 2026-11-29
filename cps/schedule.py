@@ -83,6 +83,9 @@ def register_scheduled_tasks(reconnect=True):
 
 
 def register_startup_tasks():
+    from .douban_automation import enabled, TaskDoubanStartup
+    if enabled():
+        WorkerThread.add(None, TaskDoubanStartup())
     scheduler = BackgroundScheduler()
 
     if scheduler:

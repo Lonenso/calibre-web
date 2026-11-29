@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+{% block body %}
+<div class="container-fluid">
+  <h1>豆瓣自动补全</h1>
+  <p>启动时每天最多运行一次；只补出版社、简介、标签、出版日期和缺失封面。已有信息、书名、作者、评分保持不变。</p>
+  <p>ISBN 校验通过且只有一个精确匹配时自动保存；其他候选请进入书籍编辑页确认。每次最多检查环境变量 DOUBAN_SCAN_LIMIT 指定的数量（默认 40 本），新书优先，余下的下次继续。</p>
+  <p>自动任务：{{ '已启用' if automation_enabled else '未启用' }} · 最近启动检查：{{ report.get('last_attempt', '尚未运行') }} · 状态：{{ report.get('status', '等待启动') }}</p>
+  <p>本次已检查 {{ report.get('checked', 0) }} 本，已补全 {{ report.get('updated', 0) }} 本。{{ report.get('error', '') }}</p>
+  <form method="POST" action="{{url_for('admin.douban_automation_run')}}">
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+    <button class="btn btn-primary" type="submit" {% if not automation_enabled %}disabled{% endif %}>立即检查下一批</button>
+    <a class="btn btn-default" href="{{url_for('admin.douban_automation_status')}}">刷新结果</a>
+  </form>
+  <div class="table-responsive">
+  <table class="table table-striped">
+    <thead><tr><th>书籍</th><th>结果</th><th>候选 / 已补字段</th></tr></thead>
+    <tbody>{% for id, entry in report.get('books', {}).items() %}
+      <tr><td><a href="{{url_for('editbook.show_edit_book', book_id=id|int)}}">{{entry.title}}</a></td>
+      <td>{{entry.status}}<br><small>{{entry.checked_date}}</small></td>
+      <td>{{entry.get('changes', [])|join('、')}} {{entry.get('error', '')}} {{entry.get('cover_error', '')}}
+        {% if entry.status == '待确认' %}<ul>{% for candidate in entry.candidates %}
+        <li><a href="{{candidate.url}}" target="_blank" rel="noopener noreferrer">{{candidate.title}}</a> · ISBN {{candidate.isbn}}</li>
+        {% endfor %}</ul>{% endif %}
+      </td></tr>
+    {% endfor %}</tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

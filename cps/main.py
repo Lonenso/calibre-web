@@ -71,6 +71,8 @@ def main():
     app.register_blueprint(jinjia)
     app.register_blueprint(about)
     app.register_blueprint(shelf)
+    from .douban_automation import register_routes
+    register_routes(admi)
     app.register_blueprint(admi)
     app.register_blueprint(remotelogin)
     app.register_blueprint(meta)
