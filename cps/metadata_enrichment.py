@@ -2,10 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import re
+import time
 from .douban_policy import isbn13, search_identity, select_matches, author_aliases
 from .metadata_provider.douban import Douban
 from .metadata_provider.google import Google
 from .metadata_provider.openlibrary import OpenLibrary
+
+_douban_retry_after = 0.0
 
 
 def collect_candidates(identity):
@@ -18,6 +21,12 @@ def collect_candidates(identity):
     providers = [Douban(), Google(), OpenLibrary()]
 
     def search(provider):
+        global _douban_retry_after
+        if provider.__id__ == "douban":
+            if time.monotonic() < _douban_retry_after:
+                provider.last_error = "豆瓣暂不可用，冷却后重试"
+                return provider, []
+            provider.max_results = 5
         try:
             records = provider.search(isbn or query)
             if isbn and not records and not getattr(provider, "last_error", ""):
@@ -25,6 +34,8 @@ def collect_candidates(identity):
         except Exception as error:
             provider.last_error = str(error)
             records = []
+        if provider.__id__ == "douban" and not records and getattr(provider, "last_error", ""):
+            _douban_retry_after = time.monotonic() + (600 if any(code in provider.last_error for code in ("403", "429")) else 60)
         return provider, records
 
     records, sources = [], {}

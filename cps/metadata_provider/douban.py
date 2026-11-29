@@ -130,7 +130,7 @@ class Douban(Metadata):
 
         return [
             self.ID_PATTERN.search(item.get("onclick")).group("id")
-            for item in result_list[:10]
+            for item in result_list[:getattr(self, "max_results", 10)]
             if self.ID_PATTERN.search(item.get("onclick") or "")
         ]
 
