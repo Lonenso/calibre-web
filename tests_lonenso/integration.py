@@ -1,0 +1,78 @@
+"""Run ONLY against disposable /books + /config copies in an isolated container."""
+import io
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+assert os.environ.get("DOUBAN_TEST_COPY") == "1", "Disposable test copy required"
+os.environ["DOUBAN_STARTUP_SCAN"] = "0"
+sys.path.insert(0, "/app/calibre-web")
+from cps import create_app, db
+from cps.douban_automation import apply_missing, snapshot, backup_library, state_path
+from cps.services.Metadata import MetaRecord, MetaSourceInfo
+from PIL import Image
+
+app = create_app()
+try:
+    with app.app_context():
+        calibre = db.CalibreDB()
+        book = calibre.session.query(db.Books).order_by(db.Books.id.desc()).first()
+        identity = (book.title, book.uuid, book.path, [a.name for a in book.authors])
+        book.publishers = []
+        book.comments = []
+        book.tags = []
+        book.pubdate = datetime(101, 1, 1)
+        book.has_cover = 0
+        for identifier in list(book.identifiers):
+            if identifier.type.lower() == "isbn":
+                calibre.session.delete(identifier)
+        calibre.session.flush()
+        book.identifiers.append(db.Identifiers("9787121347962", "isbn", book.id))
+        calibre.session.commit()
+        expected = snapshot(book)
+        book_id = book.id
+        folder = Path("/books") / book.path
+        folder.mkdir(parents=True, exist_ok=True)
+        assert not (folder / "cover.jpg").exists()
+        record = MetaRecord("123", "Must not rename", ["Must not replace author"],
+                            "https://book.douban.com/subject/123/", MetaSourceInfo("douban", "Douban", ""),
+                            publisher="Test publisher", description="Test <unsafe> description",
+                            tags=["Test tag", "Test tag"], publishedDate="2020-01-02",
+                            identifiers={"isbn": "9787121347962"})
+        output = io.BytesIO()
+        Image.new("RGB", (20, 30), "red").save(output, "JPEG")
+        calibre.session.rollback()
+        backup_library()
+        changes, final = apply_missing(calibre, book_id, expected, record, output.getvalue())
+        assert len(changes) == 5, changes
+        book = calibre.get_book(book_id)
+        assert (book.title, book.uuid, book.path, [a.name for a in book.authors]) == identity
+        assert book.publishers[0].name == "Test publisher"
+        assert "&lt;unsafe&gt;" in book.comments[0].text
+        assert len(book.tags) == 1
+        assert book.has_cover and (folder / "cover.jpg").read_bytes() == output.getvalue()
+        assert calibre.session.query(db.Metadata_Dirtied).filter_by(book=book_id).first()
+        # A second run, including a concurrent human edit, must preserve all values/files.
+        book.comments[0].text = "Human edit wins"
+        calibre.session.commit()
+        record.publisher = "Must not replace"
+        record.description = "Must not replace"
+        changes, _ = apply_missing(calibre, book_id, expected, record, b"not an image")
+        assert changes == [], changes
+        book = calibre.get_book(book_id)
+        assert book.comments[0].text == "Human edit wins"
+        assert book.publishers[0].name == "Test publisher"
+        assert (folder / "cover.jpg").read_bytes() == output.getvalue()
+        stale = dict(expected, uuid="deleted-and-recreated")
+        assert apply_missing(calibre, book_id, stale, record, None) == ([], None)
+        assert list((state_path().parent / "douban-backups").glob("*-metadata.db"))
+        calibre.session.close()
+    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata", flush=True)
+except Exception:
+    import traceback
+    traceback.print_exc()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(1)
+os._exit(0)
