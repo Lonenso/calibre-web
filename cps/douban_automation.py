@@ -271,7 +271,7 @@ class TaskDoubanStartup(CalibreTask):
                     key = str(book_id)
                     previous = state["books"].get(key, {})
                     same = previous.get("fingerprint") == fingerprint(original) and previous.get("policy") == POLICY_VERSION
-                    if not self.full and same and (previous.get("status") in ("已补全", "无可补字段") or previous.get("checked_date") == today):
+                    if not self.full and same and previous.get("checked_date") == today:
                         calibre.session.rollback()
                         continue
                     needs_cleanup = prepare_cleanup(book) is not None

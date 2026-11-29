@@ -145,6 +145,14 @@ try:
             _, matches, _, _ = enrichment.collect_candidates({'title': 'Fixture useful title', 'authors': ['Test Author'], 'isbn': '9780306406157'})
         assert len(matches) == 4 and all(provider.search.call_count == 2 for provider in providers)
         saved_state = read_state()
+        from cps.douban_automation import fingerprint
+        retry_db = db.CalibreDB()
+        retry_fingerprint = fingerprint(snapshot(retry_db.get_book(book_id)))
+        retry_db.session.close()
+        write_state({'books': {str(book_id): {'status': '无可补字段', 'checked_date': '2000-01-01', 'policy': 2, 'fingerprint': retry_fingerprint}}})
+        with patch('cps.douban_automation.missing', side_effect=lambda book: book.id == book_id), patch('cps.metadata_enrichment.collect_candidates', return_value=([], [], '', {})) as retry_search, patch('cps.douban_automation.time.sleep'):
+            TaskDoubanStartup(manual=True).scan()
+        assert retry_search.call_count == 1, 'Missing fields should be retried on later days'
         with patch('cps.metadata_enrichment.collect_candidates', side_effect=RuntimeError('cannot schedule new futures after interpreter shutdown')):
             TaskDoubanStartup(manual=True, full=True).scan()
         assert read_state()['status'] == '检查中' and read_state()['checked'] == 0 and read_state()['pending_ids']
