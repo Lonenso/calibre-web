@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 import threading
 import time
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, parse_qs
 
 import requests
 from . import cli_param
@@ -22,7 +22,7 @@ def public_cover_url(url):
         p = urlsplit(url)
         return (p.scheme == "https" and p.port in (None, 443) and not p.username and not p.password
                 and ((p.hostname == "covers.openlibrary.org" and p.path.startswith("/b/id/"))
-                     or (p.hostname == "cdn.weread.qq.com" and p.path.startswith("/weread/cover/"))
+                     or (p.hostname == "cdn.weread.qq.com" and (p.path.startswith("/weread/cover/") or re.fullmatch(r"/outpic/[0-9]+/[0-9]+\.jpg", p.path)))
                      or (p.hostname in ("books.google.com", "books.googleusercontent.com") and p.path.startswith("/books/content"))))
     except (ValueError, TypeError):
         return False
@@ -39,7 +39,15 @@ def cover_redirect_url(original, target):
         if source.hostname != "covers.openlibrary.org" or not match:
             return False
         trusted_host = dest.hostname == "archive.org" or re.fullmatch(r"ia[0-9]+\.[a-z0-9-]+\.archive\.org", dest.hostname or "")
-        return bool(trusted_host and re.search(r"/olcovers[0-9]+/olcovers[0-9]+-" + match[2] + r"\.zip/" + match[1] + "-" + match[2] + r"\.jpg$", dest.path))
+        if not trusted_host:
+            return False
+        if dest.path == "/view_archive.php":
+            query = parse_qs(dest.query)
+            return (set(query) == {"archive", "file"}
+                    and len(query["archive"]) == 1 and len(query["file"]) == 1
+                    and bool(re.fullmatch(r"/[0-9]+/items/(olcovers[0-9]+)/\1-" + match[2] + r"\.zip", query["archive"][0]))
+                    and query["file"][0] == match[1] + "-" + match[2] + ".jpg")
+        return bool(re.search(r"/olcovers[0-9]+/olcovers[0-9]+-" + match[2] + r"\.zip/" + match[1] + "-" + match[2] + r"\.jpg$", dest.path))
     except (ValueError, TypeError):
         return False
 

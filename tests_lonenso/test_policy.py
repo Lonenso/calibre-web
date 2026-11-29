@@ -87,6 +87,12 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(network.cover_redirect_url(original, target.replace('archive.org', 'evil.test')))
         self.assertFalse(network.cover_redirect_url(original, target.replace('https:', 'http:')))
         self.assertTrue(network.public_cover_url('https://cdn.weread.qq.com/weread/cover/a/s_a.jpg'))
+        self.assertTrue(network.public_cover_url('https://cdn.weread.qq.com/outpic/651/3000476651.jpg'))
+        archive = 'https://ia600606.us.archive.org/view_archive.php?archive=/30/items/olcovers417/olcovers417-L.zip&file=4171156-L.jpg'
+        self.assertTrue(network.cover_redirect_url(original, archive))
+        self.assertFalse(network.cover_redirect_url(original, archive.replace('file=4171156', 'file=123')))
+        self.assertFalse(network.cover_redirect_url(original, archive.replace('olcovers417-L.zip', '../../other.zip')))
+        self.assertFalse(network.cover_redirect_url(original, archive + '&redirect=https://evil.test'))
         self.assertFalse(network.public_cover_url('https://cdn.weread.qq.com.evil.test/weread/cover/a/s_a.jpg'))
 
     def test_invalid_isbn_never_matches(self):
