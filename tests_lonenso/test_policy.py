@@ -19,6 +19,7 @@ policy = load("douban_policy")
 compat = load("douban_compat")
 
 placeholder = ModuleType("cps")
+placeholder.__path__ = [str(ROOT / 'cps')]
 placeholder.cli_param = SimpleNamespace(settings_path="/tmp/app.db")
 previous = sys.modules.get("cps")
 sys.modules["cps"] = placeholder

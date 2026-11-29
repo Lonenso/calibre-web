@@ -34,4 +34,21 @@ settings.yaml
 gdrive_credentials
 client_secrets.json
 gmail.json
+
+# Local deployment, credentials, library data and diagnostic outputs
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+work/
+outputs/
+metadata-cache/
+metadata-renames/
+metadata-source-health.json
+douban-startup.json
+multisource-*.json
+*credentials*.json
+*secrets*.json
 /.key

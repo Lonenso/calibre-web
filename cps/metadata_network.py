@@ -10,10 +10,8 @@ from urllib.parse import urlsplit, urljoin, parse_qs
 
 import requests
 from . import cli_param
+from .metadata_health import request_slot, success, failure
 
-_lock = threading.Lock()
-_last = {}
-_blocked = {}
 HOSTS = {"www.googleapis.com", "books.googleapis.com", "openlibrary.org", "weread.qq.com"}
 
 
@@ -70,22 +68,31 @@ def json_request(url, params=None):
             return json.loads(cache.read_text(encoding="utf-8"))
         except (ValueError, OSError):
             pass
-    with _lock:
-        if _blocked.get(host, 0) > time.monotonic():
-            raise RuntimeError(host + " 暂不可用，冷却后重试")
-        delay = 1.1 - (time.monotonic() - _last.get(host, 0))
-        if delay > 0:
-            time.sleep(delay)
-        _last[host] = time.monotonic()
+    with request_slot(host):
+        # Concurrent books requesting the same record reuse the first response.
+        if cache.exists() and time.time() - cache.stat().st_mtime < 7 * 86400:
+            try:
+                return json.loads(cache.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                pass
+        return _fetch_json(url, params, host, cache)
+
+
+def _fetch_json(url, params, host, cache):
     session = requests.Session()
     session.trust_env = False
     session.headers["User-Agent"] = "Lonenso-Calibre-Web/2.0 (+https://github.com/Lonenso/calibre-web)"
     status = 0
+    retry_after = 0
     try:
         for _ in range(3):
-            with session.get(url, params=params, proxies={} if host == "weread.qq.com" else proxy_options(), timeout=(3, 12),
+            with session.get(url, params=params, proxies={} if host == "weread.qq.com" else proxy_options(), timeout=(2, 6),
                              stream=True, allow_redirects=False) as response:
                 status = response.status_code
+                try:
+                    retry_after = int(response.headers.get("Retry-After", "0"))
+                except ValueError:
+                    pass
                 if status in (301, 302, 303, 307, 308):
                     target = urljoin(url, response.headers.get("Location", ""))
                     if urlsplit(target).hostname != host or urlsplit(target).scheme != "https":
@@ -93,6 +100,8 @@ def json_request(url, params=None):
                     url, params = target, None
                     continue
                 if status == 404:
+                    success(host)
+                    cache.write_text("{}", encoding="utf-8")
                     return {}
                 response.raise_for_status()
                 content = bytearray()
@@ -104,11 +113,11 @@ def json_request(url, params=None):
                 temp = cache.with_suffix("." + str(threading.get_ident()) + ".tmp")
                 temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 os.replace(temp, cache)
+                success(host)
                 return data
         raise ValueError("Too many metadata redirects")
     except Exception as error:
-        with _lock:
-            _blocked[host] = time.monotonic() + (600 if status in (403, 429) else 60)
+        failure(host, status if status >= 400 else 0, retry_after)
         raise RuntimeError("{}: {}".format(host, "HTTP " + str(status) if status else type(error).__name__)) from None
     finally:
         session.close()

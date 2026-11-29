@@ -7,3 +7,15 @@
 .env
 work
 outputs
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+**/*credentials*.json
+**/*secrets*.json
+**/metadata-cache
+**/metadata-renames
+**/metadata-source-health.json
+**/douban-startup.json
+**/multisource-*.json

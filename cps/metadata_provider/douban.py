@@ -40,7 +40,7 @@ def html2text(html: str) -> str:
 
 class _BoundedSession(requests.Session):
     def request(self, method, url, **kwargs):
-        kwargs.setdefault("timeout", (3, 8))
+        kwargs.setdefault("timeout", (2, 6))
         return super().request(method, url, **kwargs)
 
 

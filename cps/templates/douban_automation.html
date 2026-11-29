@@ -7,6 +7,7 @@
   <p>每天启动时自动检查新书及缺失信息，每批最多 {{scan_limit}} 本；“全库重新刮削”会重新检查所有书籍，不受批次限制。</p>
   <p>自动任务：{{ '已启用' if automation_enabled else '未启用' }} · 最近启动检查：{{ report.get('last_attempt', '尚未运行') }} · 状态：{{ report.get('status', '等待启动') }}</p>
   <p>本次已检查 {{ report.get('checked', 0) }} 本，匹配成功 {{report.get('matched', 0)}} 本，已更新 {{ report.get('updated', 0) }} 本，其中清理来源标记 {{report.get('cleaned', 0)}} 本。{{ report.get('error', '') }}</p>
+  <p>并行查询 {{report.get('workers', 4)}} 本 · 已用 {{report.get('elapsed_seconds', 0)|round(1)}} 秒。各来源独立限速，失败后自动冷却并跳过；书库依次写入。</p>
   <form method="POST" action="{{url_for('admin.douban_automation_run')}}">
     <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
     <button class="btn btn-primary" type="submit" name="scope" value="incremental" {% if not automation_enabled %}disabled{% endif %}>检查新书及缺失信息</button>

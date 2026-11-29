@@ -1198,7 +1198,7 @@ def NATIVE_KOBO_RESOURCES():
         "client_authd_referral": "https://authorize.kobo.com/api/AuthenticatedReferral/client/v1/getLink",
         "configuration_data": "https://storeapi.kobo.com/v1/configuration",
         "content_access_book": "https://storeapi.kobo.com/v1/products/books/{ProductId}/access",
-        "customer_care_live_chat": "https://v2.zopim.com/widget/livechat.html?key=Y6gwUmnu4OATxN3Tli4Av9bYN319BTdO",
+        "customer_care_live_chat": "https://v2.zopim.com/widget/livechat.html?key=Y6gwUmnu4OATxN3Tli4Av9bYN319BTdO",  # gitleaks:allow public support-widget identifier, not an authentication secret
         "daily_deal": "https://storeapi.kobo.com/v1/products/dailydeal",
         "deals": "https://storeapi.kobo.com/v1/deals",
         "delete_entitlement": "https://storeapi.kobo.com/v1/library/{Ids}",

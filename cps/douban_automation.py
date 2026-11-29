@@ -21,6 +21,7 @@ from . import app, cli_param, config, db, logger
 from .douban_policy import daily_due, isbn13, known_authors, POLICY_VERSION
 from .metadata_cleanup import prepare_cleanup, execute_cleanup, finish_cleanup, rollback_cleanup, recover_cleanup
 from .services.worker import CalibreTask, WorkerThread
+from .metadata_parallel import bounded_results
 
 log = logger.create()
 _run_lock = threading.Lock()
@@ -206,6 +207,25 @@ def apply_missing(calibre, book_id, expected, record, cover_data, basis="ISBN �
         raise
 
 
+def prepare_metadata(job):
+    """Network-only worker: the job contains plain values, never ORM objects."""
+    from .metadata_enrichment import collect_candidates, merged_record
+    _, original, _ = job
+    started = time.monotonic()
+    records, matches, basis, sources = collect_candidates(original)
+    record = merged_record(matches, basis)
+    cover, errors = None, []
+    if record and not original['cover']:
+        for url in getattr(record, '_cover_candidates', [record.cover]):
+            try:
+                cover = download_cover(url)
+                if cover:
+                    break
+            except Exception as error:
+                errors.append(type(error).__name__)
+    return records, matches, basis, sources, record, cover, '; '.join(errors) if not cover else '', time.monotonic() - started
+
+
 class TaskDoubanStartup(CalibreTask):
     def __init__(self, manual=False, full=False):
         super().__init__("多来源元数据：检查与补全")
@@ -231,7 +251,6 @@ class TaskDoubanStartup(CalibreTask):
             _run_lock.release()
 
     def scan(self):
-        from .metadata_enrichment import collect_candidates, merged_record
         if not enabled() or not config.db_configured or config.config_use_google_drive:
             return
         state = read_state()
@@ -247,6 +266,12 @@ class TaskDoubanStartup(CalibreTask):
             self.full = True
         write_state(state)
         backed_up = False
+        workers = max(1, min(8, int(os.environ.get('METADATA_BOOK_WORKERS', '4'))))
+        started = time.monotonic()
+        previous_elapsed = state.get('elapsed_seconds', 0) if resume else 0
+        state['workers'] = workers
+        if not resume:
+            state['started_at'] = datetime.now().isoformat(timespec='seconds')
         with app.app_context():
             calibre = db.CalibreDB()
             try:
@@ -256,12 +281,11 @@ class TaskDoubanStartup(CalibreTask):
                 if resume:
                     ids = state.get("pending_ids", ids)
                 limit = len(ids) if self.full else max(1, min(500, int(os.environ.get("DOUBAN_SCAN_LIMIT", "40"))))
-                state["total"] = len(ids) + state["checked"] if resume else len(ids)
-                state["pending_ids"] = list(ids)
                 calibre.session.rollback()
                 processed = 0
+                jobs = []
                 for book_id in ids:
-                    if processed >= limit:
+                    if len(jobs) >= limit:
                         break
                     book = calibre.get_book(book_id)
                     if book is None or (not self.full and not missing(book)):
@@ -276,10 +300,20 @@ class TaskDoubanStartup(CalibreTask):
                         continue
                     needs_cleanup = prepare_cleanup(book) is not None
                     calibre.session.rollback()
+                    jobs.append((book_id, original, needs_cleanup))
+                state['pending_ids'] = [job[0] for job in jobs]
+                state['total'] = state['checked'] + len(jobs)
+                write_state(state)
+                results = bounded_results(jobs, prepare_metadata, workers)
+                for (book_id, original, needs_cleanup), future in results:
+                    key = str(book_id)
                     entry = {"title": original["title"], "fingerprint": fingerprint(original), "policy": POLICY_VERSION,
                              "checked_date": today, "status": "无结果", "changes": [], "candidates": []}
                     try:
-                        records, matches, basis, sources = collect_candidates(original)
+                        records, matches, basis, sources, record, cover, cover_error, seconds = future.result()
+                        entry['seconds'] = round(seconds, 2)
+                        if cover_error:
+                            entry['cover_error'] = cover_error
                         entry["sources"] = sources
                         entry["basis"] = basis
                         for source, result in sources.items():
@@ -291,20 +325,7 @@ class TaskDoubanStartup(CalibreTask):
                                 summary["last_error"] = result["error"]
                         entry["candidates"] = [{"title": r.title, "authors": r.authors, "source": r.source.id,
                                                  "url": r.url, "isbn": r.identifiers.get("isbn", "")} for r in records[:20]]
-                        record = merged_record(matches, basis)
                         if record or needs_cleanup:
-                            cover = None
-                            if record and not original["cover"]:
-                                errors = []
-                                for url in getattr(record, "_cover_candidates", [record.cover]):
-                                    try:
-                                        cover = download_cover(url)
-                                        if cover:
-                                            break
-                                    except Exception as error:
-                                        errors.append(str(error))
-                                if errors and not cover:
-                                    entry["cover_error"] = "; ".join(errors)
                             if not backed_up:
                                 backup_library()
                                 backed_up = True
@@ -341,9 +362,9 @@ class TaskDoubanStartup(CalibreTask):
                     state["checked"] += 1
                     processed += 1
                     state["pending_ids"] = [i for i in state["pending_ids"] if i != book_id]
+                    state['elapsed_seconds'] = round(previous_elapsed + time.monotonic() - started, 2)
                     write_state(state)
                     self.progress = min(0.99, processed / max(1, limit))
-                    time.sleep(1.2)
                 state["status"] = "完成"
                 state["finished_at"] = datetime.now().isoformat(timespec="seconds")
                 state["pending_ids"] = []
@@ -353,6 +374,8 @@ class TaskDoubanStartup(CalibreTask):
                 write_state(state)
                 raise
             finally:
+                if 'results' in locals():
+                    results.close()
                 calibre.session.close()
 
 

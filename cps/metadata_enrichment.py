@@ -3,14 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import re
 import time
+from .metadata_health import request_slot, success, failure, SourceCooldown
 from .douban_policy import isbn13, search_identity, select_matches, author_aliases, title_similarity
 from .metadata_provider.douban import Douban
 from .metadata_provider.google import Google
 from .metadata_provider.openlibrary import OpenLibrary
 from .metadata_provider.weread import WeRead
-
-_douban_retry_after = 0.0
-
 
 def collect_candidates(identity):
     title, authors, _ = search_identity(identity["title"], identity.get("authors", []))
@@ -22,24 +20,33 @@ def collect_candidates(identity):
     providers = [Douban(), WeRead(), Google(), OpenLibrary()]
 
     def search(provider):
-        global _douban_retry_after
-        if provider.__id__ == "douban":
-            if time.monotonic() < _douban_retry_after:
-                provider.last_error = "豆瓣要求安全验证，本次已停用" if _douban_retry_after == float("inf") else "豆瓣暂不可用，冷却后重试"
-                return provider, []
-            provider.max_results = 5
+        if provider.__id__ != "douban":
+            return search_unlocked(provider)
+        try:
+            with request_slot("douban"):
+                provider.max_results = 5
+                provider, records = search_unlocked(provider)
+                error = getattr(provider, "last_error", "")
+                if error:
+                    status = 403 if "403" in error else 429 if "429" in error else 0
+                    failure("douban", status)
+                    provider.last_error = "豆瓣 HTTP " + str(status) if status else "豆瓣网络请求失败"
+                else:
+                    success("douban")
+                return provider, records
+        except SourceCooldown as error:
+            provider.last_error = str(error)
+            return provider, []
+
+    def search_unlocked(provider):
         try:
             records = provider.search(isbn or query)
             if isbn and not select_matches(identity, records)[0] and not getattr(provider, "last_error", ""):
-                # Some catalogues return unrelated recommendations for an ISBN.
-                # A nonempty result is not evidence that the ISBN query succeeded.
                 records = records + provider.search(query)
+            return provider, records
         except Exception as error:
             provider.last_error = str(error)
-            records = []
-        if provider.__id__ == "douban" and not records and getattr(provider, "last_error", ""):
-            _douban_retry_after = float("inf") if "403" in provider.last_error else time.monotonic() + (600 if "429" in provider.last_error else 60)
-        return provider, records
+            return provider, []
 
     records, sources = [], {}
     with ThreadPoolExecutor(max_workers=4) as pool:
