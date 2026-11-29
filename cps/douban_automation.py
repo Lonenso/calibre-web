@@ -107,6 +107,8 @@ def download_cover(url):
 def apply_missing(calibre, book_id, expected, record, cover_data):
     """Recheck identity under a write lock after network I/O; never replace files."""
     calibre.session.rollback()
+    # Calibre's books triggers call title_sort even when only pubdate/cover changes.
+    calibre.create_functions(config)
     calibre.session.execute(text("BEGIN IMMEDIATE"))
     created_cover = None
     try:

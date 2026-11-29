@@ -8,7 +8,7 @@ from pathlib import Path
 assert os.environ.get("DOUBAN_TEST_COPY") == "1", "Disposable test copy required"
 os.environ["DOUBAN_STARTUP_SCAN"] = "0"
 sys.path.insert(0, "/app/calibre-web")
-from cps import create_app, db
+from cps import create_app, db, config
 from cps.douban_automation import apply_missing, snapshot, backup_library, state_path
 from cps.services.Metadata import MetaRecord, MetaSourceInfo
 from PIL import Image
@@ -17,6 +17,7 @@ app = create_app()
 try:
     with app.app_context():
         calibre = db.CalibreDB()
+        calibre.create_functions(config)
         book = calibre.session.query(db.Books).order_by(db.Books.id.desc()).first()
         identity = (book.title, book.uuid, book.path, [a.name for a in book.authors])
         book.publishers = []
