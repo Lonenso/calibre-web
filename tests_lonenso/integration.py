@@ -97,7 +97,7 @@ try:
         FileSystemLoader("/app/calibre-web/cps/templates")]), autoescape=True)
     with app.test_request_context():
         rendered = environment.get_template("douban_automation.html").render(
-            url_for=url_for, csrf_token=lambda: "test", report=read_state(), automation_enabled=True)
+            url_for=url_for, csrf_token=lambda: "test", report=read_state(), automation_enabled=True, scan_limit=40)
         assert '/admin/book/' + str(book_id) in rendered
     print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write, persisted daily restart guard and report links", flush=True)
 except Exception:

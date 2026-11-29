@@ -291,7 +291,8 @@ def register_routes(blueprint):
     @admin_required
     def douban_automation_status():
         return render_title_template("douban_automation.html", title="豆瓣自动补全", page="admin",
-                                     report=read_state(), automation_enabled=enabled())
+                                     report=read_state(), automation_enabled=enabled(),
+                                     scan_limit=max(1, min(500, int(os.environ.get("DOUBAN_SCAN_LIMIT", "40")))))
 
     @blueprint.route("/admin/douban-automation/run", methods=["POST"])
     @login_required
