@@ -4,12 +4,13 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 assert os.environ.get("DOUBAN_TEST_COPY") == "1", "Disposable test copy required"
 os.environ["DOUBAN_STARTUP_SCAN"] = "0"
 sys.path.insert(0, "/app/calibre-web")
 from cps import create_app, db, config
-from cps.douban_automation import apply_missing, snapshot, backup_library, state_path
+from cps.douban_automation import apply_missing, snapshot, backup_library, state_path, write_state, read_state, TaskDoubanStartup
 from cps.services.Metadata import MetaRecord, MetaSourceInfo
 from PIL import Image
 
@@ -68,8 +69,21 @@ try:
         stale = dict(expected, uuid="deleted-and-recreated")
         assert apply_missing(calibre, book_id, stale, record, None) == ([], None)
         assert list((state_path().parent / "douban-backups").glob("*-metadata.db"))
+        book = calibre.get_book(book_id)
+        book.tags = []
+        calibre.session.commit()
         calibre.session.close()
-    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata", flush=True)
+    write_state({"books": {}})
+    os.environ["DOUBAN_STARTUP_SCAN"] = "1"
+    os.environ["DOUBAN_SCAN_LIMIT"] = "1"
+    with patch("cps.metadata_provider.douban.Douban.search", return_value=[record]) as search, patch("cps.douban_automation.time.sleep"):
+        TaskDoubanStartup().scan()
+        assert read_state()["checked"] == 1, read_state()
+        assert read_state()["updated"] == 1, read_state()
+        assert search.call_count == 1
+        TaskDoubanStartup().scan()
+        assert search.call_count == 1, "Same-day container restart must not scrape again"
+    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write and persisted daily restart guard", flush=True)
 except Exception:
     import traceback
     traceback.print_exc()
