@@ -15,7 +15,7 @@
   <table class="table table-striped">
     <thead><tr><th>书籍</th><th>结果</th><th>候选 / 已补字段</th></tr></thead>
     <tbody>{% for id, entry in report.get('books', {}).items() %}
-      <tr><td><a href="{{url_for('editbook.show_edit_book', book_id=id|int)}}">{{entry.title}}</a></td>
+      <tr><td><a href="{{url_for('edit-book.show_edit_book', book_id=id|int)}}">{{entry.title}}</a></td>
       <td>{{entry.status}}<br><small>{{entry.checked_date}}</small></td>
       <td>{{entry.get('changes', [])|join('、')}} {{entry.get('error', '')}} {{entry.get('cover_error', '')}}
         {% if entry.status == '待确认' %}<ul>{% for candidate in entry.candidates %}

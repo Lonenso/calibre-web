@@ -83,7 +83,23 @@ try:
         assert search.call_count == 1
         TaskDoubanStartup().scan()
         assert search.call_count == 1, "Same-day container restart must not scrape again"
-    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write and persisted daily restart guard", flush=True)
+    # Check actual blueprint endpoint names used by the populated report template.
+    from cps.admin import admi
+    from cps.editbooks import editbook
+    from cps.douban_automation import register_routes
+    from flask import url_for
+    from jinja2 import Environment, ChoiceLoader, DictLoader, FileSystemLoader
+    register_routes(admi)
+    app.register_blueprint(admi)
+    app.register_blueprint(editbook)
+    environment = Environment(loader=ChoiceLoader([
+        DictLoader({"layout.html": "{% block body %}{% endblock %}"}),
+        FileSystemLoader("/app/calibre-web/cps/templates")]), autoescape=True)
+    with app.test_request_context():
+        rendered = environment.get_template("douban_automation.html").render(
+            url_for=url_for, csrf_token=lambda: "test", report=read_state(), automation_enabled=True)
+        assert '/admin/book/' + str(book_id) in rendered
+    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write, persisted daily restart guard and report links", flush=True)
 except Exception:
     import traceback
     traceback.print_exc()
