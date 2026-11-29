@@ -79,6 +79,7 @@ class Douban(Metadata):
                generic_cover: str = "",
                locale: str = "en") -> List[MetaRecord]:
         val = []
+        self.last_error = ""
         if self.active:
             log.debug(f"start searching {query} on douban")
             if title_tokens := list(
@@ -99,10 +100,14 @@ class Douban(Metadata):
                                     generic_cover) for book_id in book_id_list
                 ]
 
-                val = [
-                    future.result() for future in futures.as_completed(fut)
-                    if future.result()
-                ]
+                for future in futures.as_completed(fut):
+                    try:
+                        record = future.result()
+                        if record:
+                            val.append(record)
+                    except Exception as error:
+                        self.last_error = str(error)
+                        log.warning("Douban candidate failed: %s", error)
 
         return val
 
@@ -116,6 +121,7 @@ class Douban(Metadata):
             r.raise_for_status()
 
         except Exception as e:
+            self.last_error = str(e)
             log.warning(e)
             return []
 
@@ -160,6 +166,7 @@ class Douban(Metadata):
             r = self.session.get(url)
             r.raise_for_status()
         except Exception as e:
+            self.last_error = str(e)
             log.warning(e)
             return []
 

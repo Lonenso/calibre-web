@@ -256,6 +256,8 @@ class TaskDoubanStartup(CalibreTask):
                             state["updated"] += bool(changes)
                         elif records:
                             entry["status"] = "待确认"
+                        elif getattr(provider, "last_error", ""):
+                            entry.update(status="失败，次日重试", error=provider.last_error)
                     except Exception as error:
                         calibre.session.rollback()
                         entry.update(status="失败，次日重试", error=str(error))
@@ -264,9 +266,9 @@ class TaskDoubanStartup(CalibreTask):
                     state["checked"] += 1
                     write_state(state)
                     self.progress = min(0.99, state["checked"] / limit)
-                    time.sleep(2)  # Avoid hammering Douban; stop after the first blocked/empty response.
-                    if not records:
-                        state["error"] = "豆瓣未返回结果或访问失败，本次提前结束，剩余书籍下次启动继续。"
+                    time.sleep(2)  # A missing book is normal; only stop for an actual provider failure.
+                    if not records and getattr(provider, "last_error", ""):
+                        state["error"] = "豆瓣访问失败，本次提前结束，剩余书籍下次启动继续。"
                         break
                 state["status"] = "完成"
                 state["finished_at"] = datetime.now().isoformat(timespec="seconds")
