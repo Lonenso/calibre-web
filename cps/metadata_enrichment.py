@@ -30,8 +30,10 @@ def collect_candidates(identity):
             provider.max_results = 5
         try:
             records = provider.search(isbn or query)
-            if isbn and not records and not getattr(provider, "last_error", ""):
-                records = provider.search(query)
+            if isbn and not select_matches(identity, records)[0] and not getattr(provider, "last_error", ""):
+                # Some catalogues return unrelated recommendations for an ISBN.
+                # A nonempty result is not evidence that the ISBN query succeeded.
+                records = records + provider.search(query)
         except Exception as error:
             provider.last_error = str(error)
             records = []

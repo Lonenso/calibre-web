@@ -331,6 +331,10 @@ class TaskDoubanStartup(CalibreTask):
                             entry["status"] = "部分来源失败，无匹配"
                     except Exception as error:
                         calibre.session.rollback()
+                        if isinstance(error, RuntimeError) and "interpreter shutdown" in str(error):
+                            # Keep this book in pending_ids so startup resumes it.
+                            write_state(state)
+                            return
                         entry.update(status="失败，次日重试", error=str(error))
                         log.warning("Metadata enrichment book %s: %s", book_id, error)
                     state["books"][key] = entry

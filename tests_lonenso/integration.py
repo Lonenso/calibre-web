@@ -128,6 +128,28 @@ try:
         work_record = merged_record([record], '书名和作者高置信匹配')
         assert not work_record.publisher and not work_record.publishedDate and not work_record.identifiers
         calibre.session.close()
+        # ISBN recommendation noise must fall back to a title query.
+        from cps import metadata_enrichment as enrichment
+        from cps.services.Metadata import MetaRecord, MetaSourceInfo
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        providers = []
+        for source in ('douban', 'weread', 'google', 'openlibrary'):
+            info = MetaSourceInfo(source, source, 'https://example.test')
+            wrong = MetaRecord('wrong', 'Unrelated recommendation', ['Other Author'], '', info)
+            correct = MetaRecord('right', 'Fixture useful title', ['Test Author'], '', info)
+            provider = SimpleNamespace(__id__=source, last_error='',
+                                       search=Mock(side_effect=[[wrong], [correct]]), enrich=lambda record: record)
+            providers.append(provider)
+        with patch.object(enrichment, 'Douban', return_value=providers[0]), patch.object(enrichment, 'WeRead', return_value=providers[1]), patch.object(enrichment, 'Google', return_value=providers[2]), patch.object(enrichment, 'OpenLibrary', return_value=providers[3]):
+            _, matches, _, _ = enrichment.collect_candidates({'title': 'Fixture useful title', 'authors': ['Test Author'], 'isbn': '9780306406157'})
+        assert len(matches) == 4 and all(provider.search.call_count == 2 for provider in providers)
+        saved_state = read_state()
+        with patch('cps.metadata_enrichment.collect_candidates', side_effect=RuntimeError('cannot schedule new futures after interpreter shutdown')):
+            TaskDoubanStartup(manual=True, full=True).scan()
+        assert read_state()['status'] == '检查中' and read_state()['checked'] == 0 and read_state()['pending_ids']
+        from cps.douban_automation import write_state
+        write_state(saved_state)
     # Check actual blueprint endpoint names used by the populated report template.
     from cps.admin import admi
     from cps.editbooks import editbook
