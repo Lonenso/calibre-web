@@ -4,7 +4,7 @@
 
 ## 匹配和补全
 
-- 来源：豆瓣、Google Books、Open Library。各来源失败独立记录，不阻断其他来源；公共 API 请求有超时、缓存、限速和失败冷却。
+- 来源：豆瓣、微信读书公开书目、Google Books、Open Library。各来源失败独立记录，不阻断其他来源；公共 API 请求有超时、缓存、限速和失败冷却。
 - ISBN 校验位有效时优先精确匹配；没有 ISBN 时，清理搜索词中的宣传括号/来源标记，再核对书名和作者。允许英文姓名顺序、首字母及文件名中的作者线索。
 - 作者未知且无法从文件名得到线索时，必须有两个独立来源对完整且具有区分度的书名和作者达成一致。
 - 只补缺失信息和封面。书名+作者只证明作品身份，自动补简介、标签、未知作者和封面；出版社和出版日期必须有 ISBN 版本证据。不会把作品级记录中任意一个版本的 ISBN 写入书库。
@@ -17,11 +17,11 @@
 
 ## 网络
 
-可选 `METADATA_HTTP_PROXY` 仅用于 Google Books、Open Library 及它们的封面请求；豆瓣沿用直连。没有配置时使用直连。不在源码或镜像中保存代理凭据。
+可选 `METADATA_HTTP_PROXY` 仅用于 Google Books、Open Library 及它们的封面请求；豆瓣和微信读书公开书目沿用直连。没有配置时使用直连。不在源码或镜像中保存代理凭据。
 
-Google Books 可能要求 API key 或返回配额错误，可在应用现有设置里填写自己的 key。返回 403/429 时冷却处理，页面报告失败；不会自动切换身份绕过限额。
+Google Books 可能要求 API key 或返回配额错误，可在应用现有设置里填写自己的 key。返回 403/429 时冷却处理，页面报告失败；不会自动切换身份绕过限额。豆瓣返回安全验证 403 时停用本进程中的该来源，继续使用独立来源；不绕过验证码。
 
-文档：[Open Library Search API](https://openlibrary.org/dev/docs/api/search)、[Google Books API](https://developers.google.com/books/docs/v1/using)。
+来源：[微信读书公开书目](https://weread.qq.com/)、[Open Library Search API](https://openlibrary.org/dev/docs/api/search)、[Google Books API](https://developers.google.com/books/docs/v1/using)。
 
 ## 构建及部署
 

@@ -58,7 +58,7 @@ class OpenLibrary(Metadata):
             self.last_error = str(error)
             return []
 
-    def enrich(self, record):
+    def enrich(self, record, with_authors=False):
         key = getattr(record, "_work_key", "")
         if key and re.fullmatch(r"/works/OL[0-9]+W", key):
             try:
@@ -66,6 +66,19 @@ class OpenLibrary(Metadata):
                 description = work.get("description", "")
                 record.description = record.description or (description.get("value", "") if isinstance(description, dict) else description)
                 record.tags = record.tags or work.get("subjects", [])[:12]
+                if with_authors:
+                    names, aliases = [], []
+                    for item in work.get("authors", [])[:5]:
+                        author_key = item.get("author", item).get("key", "")
+                        if re.fullmatch(r"/authors/OL[0-9]+A", author_key):
+                            author = json_request(self.META_URL.rstrip("/") + author_key + ".json")
+                            if author.get("name"):
+                                names.append(author["name"])
+                                aliases.append(author["name"])
+                                aliases.extend(a for a in author.get("alternate_names", [])[:30] if isinstance(a, str))
+                    if names:
+                        record.authors = names
+                        record._author_aliases = aliases
             except Exception as error:
                 self.last_error = str(error)
         return record

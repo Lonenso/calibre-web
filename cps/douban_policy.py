@@ -119,18 +119,23 @@ def select_matches(identity, records):
     if exact:
         return exact, "ISBN 精确匹配"
     title, authors, hinted = search_identity(identity["title"], identity.get("authors", []))
-    matches = [r for r in records if title_similarity(title, r.title) >= 0.94
-               and authors and author_similarity(authors, r.authors) >= 0.90]
+    matches = [r for r in records if volumes(identity["title"]) == volumes(r.title) and title_similarity(title, r.title) >= 0.94
+               and authors and author_similarity(authors, getattr(r, "_author_aliases", r.authors)) >= 0.90]
     if matches:
         return matches, "书名和作者高置信匹配" + ("（作者来自文件名）" if hinted else "")
     # Unknown authors require agreement between two independent providers on an exact distinctive title.
     if not authors and len(norm(title)) >= 12:
-        exact_titles = [r for r in records if norm(search_identity(r.title, ["known"])[0]) == norm(title) and r.authors]
+        exact_titles = [r for r in records if volumes(identity["title"]) == volumes(r.title) and norm(search_identity(r.title, ["known"])[0]) == norm(title) and r.authors]
         for candidate in exact_titles:
             group = [r for r in exact_titles if author_similarity(candidate.authors, r.authors) >= 0.95]
             if len({r.source.id for r in group}) >= 2:
                 return group, "多个来源的书名和作者一致"
     return [], "匹配置信度不足"
+
+
+def volumes(title):
+    value = unicodedata.normalize("NFKC", title).casefold()
+    return tuple(sorted(re.findall(r"(?:第?[一二三四五六七八九十0-9]+[卷册部]|[上中下][卷册部]|\b(?:vol\.?|volume|part)\s*[0-9]+)", value)))
 
 
 def isbn13(value):

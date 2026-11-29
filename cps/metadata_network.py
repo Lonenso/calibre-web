@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -13,7 +14,7 @@ from . import cli_param
 _lock = threading.Lock()
 _last = {}
 _blocked = {}
-HOSTS = {"www.googleapis.com", "books.googleapis.com", "openlibrary.org"}
+HOSTS = {"www.googleapis.com", "books.googleapis.com", "openlibrary.org", "weread.qq.com"}
 
 
 def public_cover_url(url):
@@ -21,7 +22,24 @@ def public_cover_url(url):
         p = urlsplit(url)
         return (p.scheme == "https" and p.port in (None, 443) and not p.username and not p.password
                 and ((p.hostname == "covers.openlibrary.org" and p.path.startswith("/b/id/"))
+                     or (p.hostname == "cdn.weread.qq.com" and p.path.startswith("/weread/cover/"))
                      or (p.hostname in ("books.google.com", "books.googleusercontent.com") and p.path.startswith("/books/content"))))
+    except (ValueError, TypeError):
+        return False
+
+
+def cover_redirect_url(original, target):
+    try:
+        source, dest = urlsplit(original), urlsplit(target)
+        if dest.scheme != "https" or dest.port not in (None, 443) or dest.username or dest.password:
+            return False
+        if source.hostname in ("books.google.com", "books.googleusercontent.com"):
+            return public_cover_url(target) and dest.hostname in ("books.google.com", "books.googleusercontent.com")
+        match = re.fullmatch(r"/b/id/(\d+)-([SML])\.jpg", source.path)
+        if source.hostname != "covers.openlibrary.org" or not match:
+            return False
+        trusted_host = dest.hostname == "archive.org" or re.fullmatch(r"ia[0-9]+\.[a-z0-9-]+\.archive\.org", dest.hostname or "")
+        return bool(trusted_host and re.search(r"/olcovers[0-9]+/olcovers[0-9]+-" + match[2] + r"\.zip/" + match[1] + "-" + match[2] + r"\.jpg$", dest.path))
     except (ValueError, TypeError):
         return False
 
@@ -57,7 +75,7 @@ def json_request(url, params=None):
     status = 0
     try:
         for _ in range(3):
-            with session.get(url, params=params, proxies=proxy_options(), timeout=(3, 12),
+            with session.get(url, params=params, proxies={} if host == "weread.qq.com" else proxy_options(), timeout=(3, 12),
                              stream=True, allow_redirects=False) as response:
                 status = response.status_code
                 if status in (301, 302, 303, 307, 308):

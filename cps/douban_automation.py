@@ -86,22 +86,34 @@ def backup_library():
 def download_cover(url):
     from . import cw_advocate
     from .douban_compat import cover_headers
-    from .metadata_network import proxy_options, public_cover_url
+    from .metadata_network import proxy_options, public_cover_url, cover_redirect_url
+    from urllib.parse import urljoin, urlsplit
     import requests
     from PIL import Image
     headers = cover_headers(url)
     if not headers and not public_cover_url(url):
         return None
     get = cw_advocate.get if headers else requests.get
-    extra = {} if headers else {"proxies": proxy_options()}
-    with get(url, headers=headers, timeout=(3, 10), stream=True,
-             allow_redirects=False, **extra) as response:
-        response.raise_for_status()
-        data = bytearray()
-        for chunk in response.iter_content(65536):
-            data.extend(chunk)
-            if len(data) > 5 * 1024 * 1024:
-                raise ValueError("Cover exceeds 5 MiB")
+    extra = {} if headers else {"proxies": {} if urlsplit(url).hostname == "cdn.weread.qq.com" else proxy_options()}
+    current = url
+    data = bytearray()
+    for _ in range(4):
+        with get(current, headers=headers, timeout=(3, 10), stream=True,
+                 allow_redirects=False, **extra) as response:
+            if response.status_code in (301, 302, 303, 307, 308):
+                target = urljoin(current, response.headers.get("Location", ""))
+                if not cover_redirect_url(url, target):
+                    raise ValueError("Unsupported cover redirect")
+                current = target
+                continue
+            response.raise_for_status()
+            for chunk in response.iter_content(65536):
+                data.extend(chunk)
+                if len(data) > 5 * 1024 * 1024:
+                    raise ValueError("Cover exceeds 5 MiB")
+            break
+    if not data:
+        raise ValueError("Cover was empty or redirected too often")
     with Image.open(io.BytesIO(data)) as image:
         if image.width * image.height > 25000000:
             raise ValueError("Cover dimensions too large")

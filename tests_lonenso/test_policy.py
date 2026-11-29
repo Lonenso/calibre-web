@@ -2,6 +2,8 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import sys
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,6 +17,20 @@ def load(name):
 
 policy = load("douban_policy")
 compat = load("douban_compat")
+
+placeholder = ModuleType("cps")
+placeholder.cli_param = SimpleNamespace(settings_path="/tmp/app.db")
+previous = sys.modules.get("cps")
+sys.modules["cps"] = placeholder
+try:
+    spec = importlib.util.spec_from_file_location("cps.metadata_network", ROOT / "cps/metadata_network.py")
+    network = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(network)
+finally:
+    if previous is None:
+        sys.modules.pop("cps", None)
+    else:
+        sys.modules["cps"] = previous
 
 
 class PolicyTests(unittest.TestCase):
@@ -60,6 +76,18 @@ class PolicyTests(unittest.TestCase):
         matches, _ = policy.select_matches({"title": "Python Cookbook", "authors": ["David Beazley"]},
                                            [self.record("Python Cookbook", ["Alex Martelli"])])
         self.assertEqual(matches, [])
+        self.assertEqual(policy.select_matches({"title": "从文自传", "authors": ["沈从文"]},
+                                              [self.record("从文自传（上册）", ["沈从文"])])[0], [])
+
+    def test_openlibrary_cover_redirects_stay_on_matching_archive_cover(self):
+        original = "https://covers.openlibrary.org/b/id/4171156-L.jpg?default=false"
+        target = "https://archive.org/download/olcovers417/olcovers417-L.zip/4171156-L.jpg"
+        self.assertTrue(network.cover_redirect_url(original, target))
+        self.assertFalse(network.cover_redirect_url(original, target.replace('4171156-L.jpg', '123-L.jpg')))
+        self.assertFalse(network.cover_redirect_url(original, target.replace('archive.org', 'evil.test')))
+        self.assertFalse(network.cover_redirect_url(original, target.replace('https:', 'http:')))
+        self.assertTrue(network.public_cover_url('https://cdn.weread.qq.com/weread/cover/a/s_a.jpg'))
+        self.assertFalse(network.public_cover_url('https://cdn.weread.qq.com.evil.test/weread/cover/a/s_a.jpg'))
 
     def test_invalid_isbn_never_matches(self):
         for value in ("", "9787121347963", "not-isbn", "1234567891"):

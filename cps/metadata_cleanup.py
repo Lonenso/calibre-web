@@ -27,7 +27,10 @@ def prepare_cleanup(book):
     directory = Path(book.path)
     suffix = " ({})".format(book.id)
     if directory.name.endswith(suffix):
-        cleaned = _clean(directory.name[:-len(suffix)]) + suffix
+        body = _clean(directory.name[:-len(suffix)])
+        if new["title"] != old["title"]:
+            body = re.sub(r"\s*\(z[-_ ]?\s*$", "", body, flags=re.I)
+        cleaned = body + suffix
         new["path"] = (directory.parent / cleaned).as_posix()
     for item in book.data:
         parts = item.name.rsplit(" - ", 1)

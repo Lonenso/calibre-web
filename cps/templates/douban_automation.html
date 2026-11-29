@@ -2,7 +2,7 @@
 {% block body %}
 <div class="container-fluid">
   <h1>元数据自动补全</h1>
-  <p>来源：豆瓣、Google Books、Open Library。ISBN 精确匹配，或书名与作者高置信匹配时自动补全；已有信息和封面保留。</p>
+  <p>来源：豆瓣、微信读书公开书目、Google Books、Open Library。ISBN 精确匹配，或书名与作者高置信匹配时自动补全；已有信息和封面保留。</p>
   <p>没有版本证据时只补简介、标签、缺失作者及封面，不猜测 ISBN、出版社或出版日期。自动清理标题、目录和文件名中的 z-lib 来源标记，电子书正文不变。</p>
   <p>每天启动时自动检查新书及缺失信息，每批最多 {{scan_limit}} 本；“全库重新刮削”会重新检查所有书籍，不受批次限制。</p>
   <p>自动任务：{{ '已启用' if automation_enabled else '未启用' }} · 最近启动检查：{{ report.get('last_attempt', '尚未运行') }} · 状态：{{ report.get('status', '等待启动') }}</p>
