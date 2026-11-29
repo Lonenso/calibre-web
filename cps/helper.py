@@ -826,6 +826,19 @@ def get_series_thumbnail(series_id, resolution):
 
 # saves book cover from url
 def save_cover_from_url(url, book_path):
+    from .metadata_network import public_cover_url
+    if public_cover_url(url):
+        from .douban_automation import download_cover
+        try:
+            content = download_cover(url)
+            if content:
+                response = requests.Response()
+                response._content = content
+                response.headers["content-type"] = "image/jpeg"
+                return save_cover(response, book_path)
+        except Exception as error:
+            log.warning("Metadata cover download failed: %s", type(error).__name__)
+        return False, _("Error Downloading Cover")
     from .douban_compat import cover_headers
     headers = cover_headers(url)
     cover_timeout = (3, 10) if headers else (10, 200)

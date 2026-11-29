@@ -86,16 +86,11 @@ def backup_library():
 def download_cover(url):
     from . import cw_advocate
     from .douban_compat import cover_headers
-    from .metadata_network import proxy_options
-    from urllib.parse import urlsplit
+    from .metadata_network import proxy_options, public_cover_url
     import requests
     from PIL import Image
     headers = cover_headers(url)
-    parsed = urlsplit(url)
-    public_cover = (parsed.scheme == "https" and parsed.port in (None, 443) and not parsed.username
-                    and not parsed.password and ((parsed.hostname == "covers.openlibrary.org" and parsed.path.startswith("/b/id/"))
-                    or (parsed.hostname in ("books.google.com", "books.googleusercontent.com") and parsed.path.startswith("/books/content"))))
-    if not headers and not public_cover:
+    if not headers and not public_cover_url(url):
         return None
     get = cw_advocate.get if headers else requests.get
     extra = {} if headers else {"proxies": proxy_options()}

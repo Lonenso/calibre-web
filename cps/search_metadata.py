@@ -24,6 +24,7 @@ import os
 import sys
 from urllib.parse import urlsplit, quote
 from .douban_compat import cover_headers
+from .metadata_network import public_cover_url
 
 from flask import Blueprint, request, url_for, make_response, jsonify
 from .cw_login import current_user
@@ -60,6 +61,8 @@ def _sanitize_metadata_record(record):
     record["cover"] = _safe_metadata_url(record.get("cover"))
     if cover_headers(record["cover"]):
         record["cover_display"] = url_for("metadata.douban_cover") + "?url=" + quote(record["cover"], safe="")
+    elif public_cover_url(record["cover"]):
+        record["cover_display"] = url_for("metadata.source_cover") + "?url=" + quote(record["cover"], safe="")
     source = record.get("source")
     if isinstance(source, dict):
         source["link"] = _safe_metadata_url(source.get("link"))
@@ -204,4 +207,23 @@ def douban_cover():
                                  "X-Content-Type-Options": "nosniff"})
     except Exception as error:
         log.warning("Douban cover preview failed: %s", error)
+        abort(502)
+
+
+@meta.route("/metadata/source-cover")
+@user_login_required
+def source_cover():
+    from flask import Response, abort
+    from .douban_automation import download_cover
+    url = request.args.get("url", "")
+    if not public_cover_url(url):
+        abort(400)
+    try:
+        content = download_cover(url)
+        if not content:
+            abort(502)
+        return Response(content, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600",
+                                                                "X-Content-Type-Options": "nosniff"})
+    except Exception as error:
+        log.warning("Metadata cover preview failed: %s", type(error).__name__)
         abort(502)

@@ -89,8 +89,13 @@ try:
         calibre = db.CalibreDB()
         calibre.create_functions(config)
         # Actual source-labelled library entry, with disposable bytes instead of ebooks.
-        labelled = calibre.get_book(318)
-        assert labelled and "Z-Library" in labelled.title
+        labelled = calibre.session.query(db.Books).join(db.Data).filter(db.Books.id != book_id).first()
+        labelled_id = labelled.id
+        labelled.title = "Fixture title (Z-Library)"
+        labelled.path = "Fixture Author/Fixture (Z-Library) ({})".format(labelled.id)
+        for item in labelled.data:
+            item.name = "Fixture (Z-Library) - Fixture Author"
+        calibre.session.commit()
         expected = snapshot(labelled)
         original_path = labelled.path
         original_names = {str(f.id): f.name for f in labelled.data}
@@ -109,11 +114,11 @@ try:
                 raise AssertionError('Expected commit failure')
         assert folder.is_dir()
         calibre.session.expire_all()
-        labelled = calibre.get_book(318)
+        labelled = calibre.get_book(labelled_id)
         assert labelled.path == original_path and labelled.title == expected['title']
         changes, _ = apply_missing(calibre, labelled.id, expected, None, None)
         assert changes == ['清理 z-lib 标记']
-        labelled = calibre.get_book(318)
+        labelled = calibre.get_book(labelled_id)
         assert 'Z-Lib' not in labelled.title and 'Z-Lib' not in labelled.path
         for item in labelled.data:
             assert 'Z-Li' not in item.name
@@ -139,7 +144,7 @@ try:
         rendered = environment.get_template("douban_automation.html").render(
             url_for=url_for, csrf_token=lambda: "test", report=read_state(), automation_enabled=True, scan_limit=40)
         assert '/admin/book/' + str(book_id) in rendered
-    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write, persisted daily restart guard and report links", flush=True)
+    print("INTEGRATION_OK: fill-only, cover preservation, HTML escaping, identity recheck, backup, dirty metadata, startup write, persisted daily restart guard report links, journalled filename cleanup and failed-write rollback", flush=True)
 except Exception:
     import traceback
     traceback.print_exc()

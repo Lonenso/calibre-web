@@ -27,21 +27,22 @@ def known_authors(authors):
 
 
 def search_identity(title, authors):
-    cleaned = clean_source_label(title)
+    cleaned = unicodedata.normalize("NFKC", clean_source_label(title))
     usable = known_authors(authors)
     hints = []
     # Source filenames often end in (Author One, Author Two) before (Z-Library).
     if not usable and re.search(SOURCE_MARKER, title, re.I):
         bracket = re.search(r"\(([^()]+)\)\s*$", cleaned)
         if bracket and not re.search(r"版|edition|vol\.|series|经典|全集", bracket[1], re.I):
-            hints = [s.strip() for s in re.split(r"[,，;；]|\betc\.?\b", bracket[1]) if s.strip()]
+            hints = known_authors([s.strip() for s in re.split(r"[,，;；]|\betc\.?\b", bracket[1]) if norm(s.strip())])
             cleaned = cleaned[:bracket.start()].strip()
         elif re.search(r"\s(?:美|英|法|德)\s.+?著", cleaned):
             m = re.search(r"\s(?:美|英|法|德)\s(.+?)著", cleaned)
             hints = [m[1].strip()]
             cleaned = cleaned[:m.start()].strip()
     # Remove advertising parentheses for search, while preserving the stored title.
-    cleaned = re.sub(r"\([^()]*\)", "", cleaned)
+    for _ in range(3):
+        cleaned = re.sub(r"\([^()]*\)", "", cleaned)
     cleaned = re.sub(r"\s*(?:tg@|https?://|www\.).*$", "", cleaned, flags=re.I)
     cleaned = re.sub(r"^(?:作家榜经典|果麦经典|读客经典|译文经典)[:：]", "", cleaned)
     cleaned = re.sub(r"\.{2,}.*$", "", cleaned).strip()
@@ -53,6 +54,10 @@ def author_aliases(value):
     value = re.sub(r"[\[【(](?:美|英|法|德|日|俄|意|中|加拿大|澳|奥|瑞典)[\]】)]", "", value)
     value = re.sub(r"作者|译者|编著|著|译", "", value)
     pieces = re.split(r"[()（）|]", value)
+    if re.search(r"[·•]", value):
+        surname = re.split(r"[·•]", value)[-1].strip()
+        if re.fullmatch(r"[\u4e00-\u9fff]{2,}", surname):
+            pieces.append(surname)
     chinese = "".join(re.findall(r"[\u4e00-\u9fff]+", value))
     if len(chinese) >= 2:
         pieces.append(chinese)
@@ -74,6 +79,13 @@ def author_similarity(left, right):
                     tx, ty = re.findall(r"[a-z]+", x.casefold()), re.findall(r"[a-z]+", y.casefold())
                     if len(tx) >= 2 and len(ty) >= 2 and sorted(tx) == sorted(ty):
                         best = max(best, 1.0)
+                    if len(tx) >= 2 and len(ty) >= 2:
+                        for vx in (tx, tx[1:] + tx[:1]):
+                            for vy in (ty, ty[1:] + ty[:1]):
+                                compatible = lambda u, v: u == v or (len(u) == 1 and v.startswith(u)) or (len(v) == 1 and u.startswith(v))
+                                if (len(vx[-1]) >= 3 and vx[-1] == vy[-1] and compatible(vx[0], vy[0])
+                                        and all(compatible(u, v) for u, v in zip(vx[1:-1], vy[1:-1]))):
+                                    best = max(best, 0.98)
                     if len(nx) >= 6 and len(ny) >= 6:
                         score = SequenceMatcher(None, nx, ny).ratio()
                         if score >= 0.97:

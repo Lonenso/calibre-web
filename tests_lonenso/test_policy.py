@@ -40,6 +40,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(policy.select_matches({"title": title, "authors": ["未知"]}, [candidate])[0], [candidate])
         self.assertEqual(policy.clean_source_label("原书（第2版）"), "原书（第2版）")
         self.assertEqual(policy.clean_source_label("Understanding zlib"), "Understanding zlib")
+        self.assertEqual(policy.search_identity("从文自传（畅销纪念版）", ["沈从文"])[0], "从文自传")
+        self.assertGreaterEqual(policy.author_similarity(["F Harary"], ["Frank Harary"]), 0.95)
         self.assertEqual(policy.clean_source_label("Book (z-library.sk, 1lib.sk, z-lib.sk)"), "Book")
 
     def test_unknown_author_needs_independent_agreement(self):

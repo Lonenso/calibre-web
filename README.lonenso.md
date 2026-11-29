@@ -2,17 +2,26 @@
 
 基于 upstream **0.6.27**，部署分支为 `nas-douban`。沿用 LinuxServer 的容器运行环境，应用源码来自本 fork。无需额外书库副本或常驻刮削服务。
 
-## 改动
+## 匹配和补全
 
-- 豆瓣请求使用连接/读取超时；兼容出版日期和 ISBN 字段。
-- 豆瓣封面预览及保存添加受域名、路径约束的请求头；预览需要登录，保留 SSRF 保护。
-- `DOUBAN_STARTUP_SCAN=1` 开启启动补全，按容器本地日期每天最多自动启动一次；不轮询、不设每小时任务。
-- 默认每次最多检查 40 本（`DOUBAN_SCAN_LIMIT`，范围 1–500），每本间隔 2 秒，优先尚未检查的新书。某本书无结果会继续下一本；豆瓣访问失败会提前结束，剩余书籍在下次启动继续。
-- ISBN 必须通过校验位校验，ISBN-10 会标准化为 ISBN-13，且只有一个精确候选才会自动写入。
-- 只补缺失的出版社、简介、标签、出版日期、封面，保留现有信息、书名、作者、评分和文件路径。已有封面文件不会被自动覆盖。
-- 无 ISBN 或有多个候选时，保留在管理页的待确认列表。点击书名进入原有编辑页，通过“获取元数据”选择保存。
-- 记录位于 `/config/douban-startup.json`。未改变的已处理/待确认书籍不重复抓取；失败在下次日期重试。
-- 每次有写入的扫描先备份 `metadata.db` 到 `/config/douban-backups/`，保留最近 14 份。新增封面不属于数据库备份，书库仍需常规备份。
+- 来源：豆瓣、Google Books、Open Library。各来源失败独立记录，不阻断其他来源；公共 API 请求有超时、缓存、限速和失败冷却。
+- ISBN 校验位有效时优先精确匹配；没有 ISBN 时，清理搜索词中的宣传括号/来源标记，再核对书名和作者。允许英文姓名顺序、首字母及文件名中的作者线索。
+- 作者未知且无法从文件名得到线索时，必须有两个独立来源对完整且具有区分度的书名和作者达成一致。
+- 只补缺失信息和封面。书名+作者只证明作品身份，自动补简介、标签、未知作者和封面；出版社和出版日期必须有 ISBN 版本证据。不会把作品级记录中任意一个版本的 ISBN 写入书库。
+- z-lib / Z-Library / 域名后缀从库内标题、目录和格式文件名中清理。正文和电子书文件字节保持不变；改名与数据库路径一起更新，使用 `/config/metadata-renames/` 日志在失败/中断时恢复。
+- `/admin/metadata-automation` 提供抓取结果、匹配依据和各来源状态；原 `/admin/douban-automation` 地址继续可用。
+- 每天启动最多自动跑一次增量检查，默认 40 本。页面的“全库重新刮削”不受该限制，会重新检查所有书，包括先前未匹配的书。
+- 全库运行过程中保存待处理 ID；进程意外结束后，下次启动继续未完成的全库任务。
+- 数据库备份仍在 `/config/douban-backups/`，保留最近 14 份。恢复包含改名操作的书库时，不能只恢复数据库而忽略改名日志中的路径变更。
+- 自动补全不替换已有封面，也不识别已有的通用封面是否美观；不改写 EPUB/PDF 内嵌元数据。
+
+## 网络
+
+可选 `METADATA_HTTP_PROXY` 仅用于 Google Books、Open Library 及它们的封面请求；豆瓣沿用直连。没有配置时使用直连。不在源码或镜像中保存代理凭据。
+
+Google Books 可能要求 API key 或返回配额错误，可在应用现有设置里填写自己的 key。返回 403/429 时冷却处理，页面报告失败；不会自动切换身份绕过限额。
+
+文档：[Open Library Search API](https://openlibrary.org/dev/docs/api/search)、[Google Books API](https://developers.google.com/books/docs/v1/using)。
 
 ## 构建及部署
 
@@ -32,14 +41,14 @@ environment:
   DOUBAN_SCAN_LIMIT: "40"
 ```
 
-执行 `docker compose up -d`。在管理页面点击 **豆瓣自动补全 / 待确认**，也可访问 `/admin/douban-automation`。页面的“立即检查下一批”可以手动推进剩余书籍，不受自动每天一次限制。
+执行 `docker compose up -d`。在管理页面点击 **元数据自动补全 / 抓取记录**，也可访问 `/admin/metadata-automation`。按需选择增量检查或全库重新刮削。
 
 不要使用应用内源码自更新覆盖本 fork。更新时合并上游到本分支、验证、重新构建镜像；容器标签包含 Git commit，可回退到旧镜像/Compose。默认 Dockerfile 不启用自动写入，部署时明确开启。
 
 ## 验证
 
-`python -m unittest discover -s tests_lonenso -v` 检查 ISBN、防歧义、每日重复启动和封面地址限制。
+`python -m unittest discover -s tests_lonenso -v` 检查 ISBN、书名/作者匹配、来源标签清理、防歧义、每日重复启动和封面地址限制。
 
-`tests_lonenso/integration.py` 只用于隔离容器内的临时数据库副本，必须设置 `DOUBAN_TEST_COPY=1`，验证只补缺失字段、已有封面/人工修改保留、身份变化拒绝写入、备份及 OPF dirty 标记。不要对生产书库运行它。
+`tests_lonenso/integration.py` 只用于隔离容器内的临时数据库副本，必须设置 `DOUBAN_TEST_COPY=1`，验证只补缺失字段、已有封面/人工修改保留、身份变化拒绝写入、备份、OPF dirty 标记、改名与数据库提交失败后的回退。不要对生产书库运行它。
 
 相关上游问题：[metadata loading #2963](https://github.com/janeczku/calibre-web/issues/2963)、[豆瓣封面 #3700](https://github.com/janeczku/calibre-web/issues/3700)。

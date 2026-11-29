@@ -16,6 +16,16 @@ _blocked = {}
 HOSTS = {"www.googleapis.com", "books.googleapis.com", "openlibrary.org"}
 
 
+def public_cover_url(url):
+    try:
+        p = urlsplit(url)
+        return (p.scheme == "https" and p.port in (None, 443) and not p.username and not p.password
+                and ((p.hostname == "covers.openlibrary.org" and p.path.startswith("/b/id/"))
+                     or (p.hostname in ("books.google.com", "books.googleusercontent.com") and p.path.startswith("/books/content"))))
+    except (ValueError, TypeError):
+        return False
+
+
 def proxy_options():
     proxy = os.environ.get("METADATA_HTTP_PROXY", "")
     return {"http": proxy, "https": proxy} if proxy else {}
